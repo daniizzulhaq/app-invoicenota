@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\DeliveryNote;
+use App\Models\DeliveryNoteItem;
 use App\Models\Invoice;
 use App\Models\Perusahaan;
 use Illuminate\Http\Request;
@@ -39,18 +40,27 @@ class InvoiceController extends Controller
 
     public function deliveryNotesByPerusahaan(Perusahaan $perusahaan)
     {
+        // DN yang masih punya item belum ditagih (termasuk yang sudah ditagih sebagian)
         $deliveryNotes = $perusahaan->deliveryNotes()
-            ->whereDoesntHave('invoices')
+            ->belumDitagih()
             ->with('customer')
+            ->withCount([
+                'items',
+                'items as items_belum_count' => fn ($q) => $q->whereNull('invoice_id'),
+            ])
             ->orderByDesc('tanggal')
-            ->get(['id', 'no_delivery_note', 'no_po', 'tanggal', 'customer_id']);
+            ->get();
 
         return response()->json($deliveryNotes);
     }
 
     public function deliveryNoteDetail(DeliveryNote $deliveryNote)
     {
-        $deliveryNote->load(['customer', 'items', 'perusahaan.rekenings']);
+        $deliveryNote->load([
+            'customer',
+            'items' => fn ($q) => $q->whereNull('invoice_id'),
+            'perusahaan.rekenings',
+        ]);
 
         return response()->json($deliveryNote);
     }
@@ -72,6 +82,7 @@ class InvoiceController extends Controller
             'ppn_persen' => 'nullable|numeric|min:0|max:100',
 
             'items' => 'required|array|min:1',
+            'items.*.delivery_note_item_id' => 'required|integer|distinct',
             'items.*.barang_id' => 'nullable|exists:barangs,id',
             'items.*.nama_barang' => 'required|string|max:255',
             'items.*.qty' => 'required|numeric|min:0.01',
@@ -79,21 +90,28 @@ class InvoiceController extends Controller
             'items.*.harga' => 'required|numeric|min:0',
         ], [
             'no_invoice.unique' => 'Nomor invoice ini sudah ada, silakan gunakan nomor lain.',
+            'items.required' => 'Pilih minimal 1 barang yang akan ditagihkan.',
         ]);
 
-        $deliveryNotes = DeliveryNote::with('customer')
-            ->whereIn('id', $validated['delivery_note_ids'])
+        $dnItemIds = collect($validated['items'])->pluck('delivery_note_item_id')->map(fn ($id) => (int) $id);
+        $dnItems = DeliveryNoteItem::whereIn('id', $dnItemIds)
+            ->whereIn('delivery_note_id', $validated['delivery_note_ids'])
             ->get();
 
-        if ($deliveryNotes->count() !== count($validated['delivery_note_ids'])) {
-            return back()->withErrors(['delivery_note_ids' => 'Salah satu Delivery Note tidak ditemukan.'])->withInput();
+        if ($dnItems->count() !== $dnItemIds->count()) {
+            return back()->withErrors(['delivery_note_ids' => 'Ada barang yang tidak ditemukan pada Delivery Note terpilih.'])->withInput();
         }
 
-        $sudahPunyaInvoice = $deliveryNotes->filter(fn ($dn) => $dn->invoices()->exists());
-        if ($sudahPunyaInvoice->isNotEmpty()) {
-            $noDn = $sudahPunyaInvoice->pluck('no_delivery_note')->implode(', ');
-            return back()->withErrors(['delivery_note_ids' => "Delivery Note berikut sudah punya invoice: {$noDn}"])->withInput();
+        $sudahDitagih = $dnItems->whereNotNull('invoice_id');
+        if ($sudahDitagih->isNotEmpty()) {
+            $nama = $sudahDitagih->pluck('nama_barang')->implode(', ');
+            return back()->withErrors(['delivery_note_ids' => "Barang berikut sudah ditagihkan di invoice lain: {$nama}"])->withInput();
         }
+
+        // hanya DN yang benar-benar ada barangnya ditagih yang dihubungkan ke invoice
+        $deliveryNotes = DeliveryNote::with('customer')
+            ->whereIn('id', $dnItems->pluck('delivery_note_id')->unique())
+            ->get();
 
         $customerIds = $deliveryNotes->pluck('customer_id')->unique();
         if ($customerIds->count() > 1) {
@@ -102,7 +120,15 @@ class InvoiceController extends Controller
 
         $firstDn = $deliveryNotes->first();
 
-        DB::transaction(function () use ($validated, $deliveryNotes, $firstDn, $request) {
+        DB::transaction(function () use ($validated, $deliveryNotes, $firstDn, $dnItemIds, $request) {
+            // tandai item DN sebagai sudah ditagih; cek ulang di dalam transaksi untuk cegah tagih ganda
+            $locked = DeliveryNoteItem::whereIn('id', $dnItemIds)->whereNull('invoice_id')->lockForUpdate()->count();
+            if ($locked !== $dnItemIds->count()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'delivery_note_ids' => 'Sebagian barang baru saja ditagihkan oleh invoice lain. Silakan muat ulang halaman.',
+                ]);
+            }
+
             $subtotal = collect($validated['items'])->sum(fn ($item) => $item['qty'] * $item['harga']);
             $ppnPersen = $validated['ppn_persen'] ?? 11;
             $ppnNominal = round($subtotal * $ppnPersen / 100, 2);
@@ -124,6 +150,8 @@ class InvoiceController extends Controller
             ]);
 
             $invoice->deliveryNotes()->attach($deliveryNotes->pluck('id'));
+
+            DeliveryNoteItem::whereIn('id', $dnItemIds)->update(['invoice_id' => $invoice->id]);
 
             foreach ($validated['items'] as $item) {
                 $invoice->items()->create([

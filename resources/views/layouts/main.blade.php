@@ -71,11 +71,17 @@
         </a>
 
         <div class="nav-section">Transaksi</div>
-        <a href="{{ route('delivery-note.index') }}" class="nav-link {{ request()->routeIs('delivery-note.*') ? 'active' : '' }}">
+        <a href="{{ route('delivery-note.index') }}" class="nav-link {{ request()->routeIs('delivery-note.*') && request('status') !== 'belum' ? 'active' : '' }}">
             <span>🚚</span> Delivery Note
+        </a>
+        <a href="{{ route('delivery-note.index', ['status' => 'belum']) }}" class="nav-link {{ request()->routeIs('delivery-note.index') && request('status') === 'belum' ? 'active' : '' }}">
+            <span>⏳</span> DN Belum Invoice
         </a>
         <a href="{{ route('invoice.index') }}" class="nav-link {{ request()->routeIs('invoice.*') ? 'active' : '' }}">
             <span>🧾</span> Invoice
+        </a>
+        <a href="{{ route('harga-barang.index') }}" class="nav-link {{ request()->routeIs('harga-barang.*') ? 'active' : '' }}">
+            <span>🔍</span> Cari Harga Barang
         </a>
 
         <div class="nav-section">Laporan</div>
@@ -102,6 +108,10 @@
         <div class="content-area">
             @if(session('success'))
                 <div class="alert alert-success">{{ session('success') }}</div>
+            @endif
+
+            @if(session('error'))
+                <div class="alert alert-danger">{{ session('error') }}</div>
             @endif
 
             @if($errors->has('no_invoice'))

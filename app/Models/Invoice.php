@@ -51,4 +51,10 @@ class Invoice extends Model
     {
         return $this->hasMany(InvoiceItem::class);
     }
+
+    /** Item DN yang ditagihkan lewat invoice ini. */
+    public function deliveryNoteItems(): HasMany
+    {
+        return $this->hasMany(DeliveryNoteItem::class);
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -51,7 +52,33 @@ class DeliveryNote extends Model
 
     public function getSudahDiinvoiceAttribute(): bool
     {
-        return $this->invoices()->exists();
+        return $this->status_tagihan === 'sudah';
+    }
+
+    /** DN yang masih punya minimal 1 item belum ditagih. */
+    public function scopeBelumDitagih(Builder $query): Builder
+    {
+        return $query->whereHas('items', fn ($q) => $q->whereNull('invoice_id'));
+    }
+
+    /** DN yang semua itemnya sudah ditagih. */
+    public function scopeSudahDitagih(Builder $query): Builder
+    {
+        return $query->whereHas('items')
+            ->whereDoesntHave('items', fn ($q) => $q->whereNull('invoice_id'));
+    }
+
+    /** 'belum' | 'sebagian' | 'sudah' */
+    public function getStatusTagihanAttribute(): string
+    {
+        $total = $this->items->count();
+        $ditagih = $this->items->whereNotNull('invoice_id')->count();
+
+        if ($total === 0 || $ditagih === 0) {
+            return 'belum';
+        }
+
+        return $ditagih < $total ? 'sebagian' : 'sudah';
     }
 
     public function getSubtotalAttribute()

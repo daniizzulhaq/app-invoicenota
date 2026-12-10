@@ -4,16 +4,16 @@
 
 @section('content')
     <div class="d-flex justify-content-between align-items-center mb-3">
-        <h4 class="mb-0">Data Delivery Note</h4>
+        <h4 class="mb-0">{{ request('status') === 'belum' ? 'Delivery Note Belum Diinvoice' : 'Data Delivery Note' }}</h4>
         <a href="{{ route('delivery-note.create') }}" class="btn btn-primary btn-sm">+ Tambah Delivery Note</a>
     </div>
 
     <div class="card-box mb-3">
         <form method="GET" action="{{ route('delivery-note.index') }}" class="row g-2">
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Cari No. Delivery Note / No. PO">
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <select name="perusahaan_id" class="form-select">
                     <option value="">-- Semua Perusahaan --</option>
                     @foreach($perusahaans as $perusahaan)
@@ -24,9 +24,16 @@
                 </select>
             </div>
             <div class="col-md-2">
+                <select name="status" class="form-select">
+                    <option value="">-- Semua Status --</option>
+                    <option value="belum" {{ request('status') === 'belum' ? 'selected' : '' }}>Belum / Sebagian Diinvoice</option>
+                    <option value="sudah" {{ request('status') === 'sudah' ? 'selected' : '' }}>Sudah Diinvoice</option>
+                </select>
+            </div>
+            <div class="col-md-2">
                 <button type="submit" class="btn btn-secondary w-100">Cari</button>
             </div>
-            @if(request('search') || request('perusahaan_id'))
+            @if(request('search') || request('perusahaan_id') || request('status'))
                 <div class="col-md-2">
                     <a href="{{ route('delivery-note.index') }}" class="btn btn-outline-secondary w-100">Reset</a>
                 </div>
@@ -44,6 +51,8 @@
                     <th>Tanggal</th>
                     <th>Perusahaan</th>
                     <th>Customer</th>
+                    <th class="text-end">Total</th>
+                    <th>Status</th>
                     <th style="width: 220px">Aksi</th>
                 </tr>
             </thead>
@@ -56,6 +65,19 @@
                         <td>{{ $dn->tanggal ? \Carbon\Carbon::parse($dn->tanggal)->format('d-m-Y') : '-' }}</td>
                         <td>{{ $dn->perusahaan->nama_perusahaan ?? '-' }}</td>
                         <td>{{ $dn->customer->nama_customer ?? '-' }}</td>
+                        <td class="text-end">{{ number_format($dn->items->sum('total'), 0, ',', '.') }}</td>
+                        <td>
+                            @switch($dn->status_tagihan)
+                                @case('sudah')
+                                    <span class="badge bg-success">Sudah Diinvoice</span>
+                                    @break
+                                @case('sebagian')
+                                    <span class="badge bg-warning text-dark">Sebagian ({{ $dn->items->whereNotNull('invoice_id')->count() }}/{{ $dn->items->count() }})</span>
+                                    @break
+                                @default
+                                    <span class="badge bg-secondary">Belum Diinvoice</span>
+                            @endswitch
+                        </td>
                         <td>
                             <a href="{{ route('delivery-note.show', $dn) }}" class="btn btn-sm btn-info">Detail</a>
                             <a href="{{ route('delivery-note.edit', $dn) }}" class="btn btn-sm btn-warning">Edit</a>
@@ -69,7 +91,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" class="text-center text-muted">Belum ada data delivery note.</td>
+                        <td colspan="9" class="text-center text-muted">Belum ada data delivery note.</td>
                     </tr>
                 @endforelse
             </tbody>

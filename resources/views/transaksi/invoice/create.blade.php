@@ -103,7 +103,8 @@
         </div>
 
         <div class="card-box mb-3">
-            <h6 class="mb-3">Daftar Barang <small class="text-muted">(gabungan dari Delivery Note terpilih, harga bisa diubah manual)</small></h6>
+            <h6 class="mb-1">Daftar Barang <small class="text-muted">(gabungan dari Delivery Note terpilih, harga bisa diubah manual)</small></h6>
+            <p class="text-muted small mb-3">Hilangkan centang <strong>Tagih</strong> pada barang yang belum mau ditagihkan — barang tersebut tetap tersisa di Delivery Note dan bisa ditagihkan di invoice berikutnya.</p>
 
             @error('items')
                 <div class="alert alert-danger py-2">{{ $message }}</div>
@@ -112,23 +113,32 @@
             <table class="table table-bordered align-middle mb-0" id="table-barang">
                 <thead>
                     <tr>
-                        <th style="width: 30%">Barang</th>
-                        <th style="width: 15%">Dari DN</th>
-                        <th style="width: 12%">Qty</th>
-                        <th style="width: 13%">Satuan</th>
+                        <th style="width: 6%" class="text-center">
+                            Tagih<br>
+                            <input type="checkbox" class="form-check-input" id="check-all-items" checked title="Centang / hapus centang semua">
+                        </th>
+                        <th style="width: 4%" class="text-center">No</th>
+                        <th style="width: 27%">Barang</th>
+                        <th style="width: 13%">Dari DN</th>
+                        <th style="width: 10%">Qty</th>
+                        <th style="width: 11%">Satuan</th>
                         <th style="width: 15%">Harga</th>
-                        <th style="width: 15%">Total</th>
+                        <th style="width: 14%">Total</th>
                     </tr>
                 </thead>
                 <tbody id="tbody-barang">
                     <tr>
-                        <td colspan="6" class="text-center text-muted">Pilih Delivery Note untuk menampilkan barang.</td>
+                        <td colspan="8" class="text-center text-muted">Pilih Delivery Note untuk menampilkan barang.</td>
                     </tr>
                 </tbody>
             </table>
 
             <div class="row justify-content-end mt-3">
                 <div class="col-md-4">
+                    <div class="d-flex justify-content-between text-muted small">
+                        <span>Barang ditagih</span>
+                        <span id="display-jumlah-tagih">0</span>
+                    </div>
                     <div class="d-flex justify-content-between">
                         <span>Subtotal</span>
                         <span id="display-subtotal">0</span>
@@ -167,10 +177,25 @@
     // cache detail per delivery note yang sudah pernah di-fetch: { dnId: {no_delivery_note, customer, items} }
     const dnCache = {};
     let itemCount = 0;
+    let customerValid = false;
 
     function formatRupiah(angka) {
         angka = parseFloat(angka) || 0;
         return new Intl.NumberFormat('id-ID').format(angka);
+    }
+
+    function esc(str) {
+        const div = document.createElement('div');
+        div.textContent = str ?? '';
+        return div.innerHTML.replace(/"/g, '&quot;');
+    }
+
+    // barang yang tidak dicentang: input di-disable supaya tidak ikut terkirim
+    function setTagih(row, tagih) {
+        row.querySelector('.check-tagih').checked = tagih;
+        row.querySelectorAll('input[name]').forEach(el => el.disabled = !tagih);
+        row.classList.toggle('text-muted', !tagih);
+        row.style.opacity = tagih ? '' : '0.55';
     }
 
     function unformat(str) {
@@ -179,13 +204,24 @@
 
     function hitungTotal() {
         let subtotal = 0;
+        let jumlahTagih = 0;
         tbodyBarang.querySelectorAll('tr.row-barang').forEach(row => {
             const qty = parseFloat(row.querySelector('.input-qty').value) || 0;
             const harga = unformat(row.querySelector('.input-harga').value);
             const total = qty * harga;
             row.querySelector('.cell-total').textContent = formatRupiah(total);
-            subtotal += total;
+            if (row.querySelector('.check-tagih').checked) {
+                subtotal += total;
+                jumlahTagih++;
+            }
         });
+
+        const semua = tbodyBarang.querySelectorAll('tr.row-barang').length;
+        document.getElementById('display-jumlah-tagih').textContent = `${jumlahTagih} dari ${semua}`;
+        const checkAll = document.getElementById('check-all-items');
+        checkAll.checked = semua > 0 && jumlahTagih === semua;
+        checkAll.indeterminate = jumlahTagih > 0 && jumlahTagih < semua;
+        if (customerValid) btnSimpan.disabled = jumlahTagih === 0;
 
         const ppnPersen = parseFloat(inputPpn.value) || 0;
         const ppnNominal = subtotal * ppnPersen / 100;
@@ -207,9 +243,10 @@
         itemCount = 0;
 
         if (checkedIds.length === 0) {
-            tbodyBarang.innerHTML = '<tr><td colspan="6" class="text-center text-muted">Pilih minimal 1 Delivery Note.</td></tr>';
+            tbodyBarang.innerHTML = '<tr><td colspan="8" class="text-center text-muted">Pilih minimal 1 Delivery Note.</td></tr>';
             displayCustomer.value = '';
             displayAlamat.value = '';
+            customerValid = false;
             btnSimpan.disabled = true;
             hitungTotal();
             return;
@@ -220,7 +257,8 @@
         const customerIds = [...new Set(customers.map(c => c.id))];
 
         if (customerIds.length > 1) {
-            tbodyBarang.innerHTML = '<tr><td colspan="6" class="text-center text-danger">Delivery Note yang dipilih punya Customer berbeda. Pilih DN dengan Customer yang sama.</td></tr>';
+            tbodyBarang.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Delivery Note yang dipilih punya Customer berbeda. Pilih DN dengan Customer yang sama.</td></tr>';
+            customerValid = false;
             btnSimpan.disabled = true;
             hitungTotal();
             return;
@@ -242,16 +280,21 @@
                 const tr = document.createElement('tr');
                 tr.className = 'row-barang';
                 tr.innerHTML = `
-                    <td>
-                        <input type="hidden" name="items[${index}][barang_id]" value="${item.barang_id ?? ''}">
-                        <input type="text" name="items[${index}][nama_barang]" value="${item.nama_barang ?? ''}" class="form-control form-control-sm">
+                    <td class="text-center">
+                        <input type="checkbox" class="form-check-input check-tagih" checked>
                     </td>
-                    <td class="align-middle text-muted small">${dn.no_delivery_note}</td>
+                    <td class="text-center cell-no">${index + 1}</td>
+                    <td>
+                        <input type="hidden" name="items[${index}][delivery_note_item_id]" value="${item.id}">
+                        <input type="hidden" name="items[${index}][barang_id]" value="${item.barang_id ?? ''}">
+                        <input type="text" name="items[${index}][nama_barang]" value="${esc(item.nama_barang ?? '')}" class="form-control form-control-sm">
+                    </td>
+                    <td class="align-middle text-muted small">${esc(dn.no_delivery_note)}</td>
                     <td>
                         <input type="number" step="0.01" min="0.01" name="items[${index}][qty]" value="${item.qty ?? 1}" class="form-control form-control-sm input-qty">
                     </td>
                     <td>
-                        <input type="text" name="items[${index}][satuan]" value="${item.satuan ?? ''}" class="form-control form-control-sm">
+                        <input type="text" name="items[${index}][satuan]" value="${esc(item.satuan ?? '')}" class="form-control form-control-sm">
                     </td>
                     <td>
                         <div class="input-group input-group-sm">
@@ -267,12 +310,24 @@
         });
 
         if (!anyItem) {
-            tbodyBarang.innerHTML = '<tr><td colspan="6" class="text-center text-muted">Delivery Note terpilih tidak memiliki barang.</td></tr>';
+            tbodyBarang.innerHTML = '<tr><td colspan="8" class="text-center text-muted">Delivery Note terpilih tidak memiliki barang.</td></tr>';
         }
 
-        btnSimpan.disabled = !anyItem || customerIds.length > 1;
+        customerValid = anyItem;
+        btnSimpan.disabled = !anyItem;
         hitungTotal();
     }
+
+    tbodyBarang.addEventListener('change', function (e) {
+        if (!e.target.classList.contains('check-tagih')) return;
+        setTagih(e.target.closest('tr'), e.target.checked);
+        hitungTotal();
+    });
+
+    document.getElementById('check-all-items').addEventListener('change', function () {
+        tbodyBarang.querySelectorAll('tr.row-barang').forEach(row => setTagih(row, this.checked));
+        hitungTotal();
+    });
 
     tbodyBarang.addEventListener('input', function (e) {
         if (e.target.classList.contains('input-harga')) {
@@ -305,7 +360,7 @@
             .then(res => res.json())
             .then(data => {
                 if (data.length === 0) {
-                    wrapDn.innerHTML = '<div class="text-muted small">Tidak ada Delivery Note yang tersedia (belum punya invoice) untuk perusahaan ini.</div>';
+                    wrapDn.innerHTML = '<div class="text-muted small">Tidak ada Delivery Note yang masih punya barang belum ditagih untuk perusahaan ini.</div>';
                     return;
                 }
 
@@ -317,7 +372,10 @@
                     div.innerHTML = `
                         <input class="form-check-input dn-checkbox" type="checkbox" value="${dn.id}" id="${id}">
                         <label class="form-check-label" for="${id}">
-                            ${dn.no_delivery_note} ${dn.tanggal ? '(' + dn.tanggal + ')' : ''}
+                            ${esc(dn.no_delivery_note)} ${dn.tanggal ? '(' + dn.tanggal + ')' : ''}
+                            ${dn.items_belum_count < dn.items_count
+                                ? `<span class="badge bg-warning text-dark">sisa ${dn.items_belum_count} dari ${dn.items_count} barang</span>`
+                                : ''}
                         </label>
                     `;
                     wrapDn.appendChild(div);
@@ -358,6 +416,7 @@
                         no_delivery_note: data.no_delivery_note,
                         customer: data.customer,
                         items: (data.items || []).map(item => ({
+                            id: item.id,
                             barang_id: item.barang_id,
                             nama_barang: item.nama_barang,
                             qty: item.qty,
@@ -390,6 +449,12 @@
         if (tbodyBarang.querySelectorAll('tr.row-barang').length === 0) {
             e.preventDefault();
             alert('Delivery Note yang dipilih tidak memiliki barang.');
+            return;
+        }
+
+        if (tbodyBarang.querySelectorAll('.check-tagih:checked').length === 0) {
+            e.preventDefault();
+            alert('Centang minimal 1 barang yang akan ditagihkan.');
             return;
         }
 

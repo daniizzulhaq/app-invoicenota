@@ -84,7 +84,7 @@
 
                 <div class="col-md-4" id="wrap-ppn-persen" style="{{ old('pakai_ppn') ? '' : 'display:none;' }}">
                     <label class="form-label">PPN (%)</label>
-                    <input type="number" step="0.01" min="0" max="100" name="ppn_persen"
+                    <input type="number" step="0.01" min="0" max="100" name="ppn_persen" id="ppn_persen"
                         value="{{ old('ppn_persen', 11) }}" class="form-control @error('ppn_persen') is-invalid @enderror">
                     @error('ppn_persen')
                         <div class="invalid-feedback">{{ $message }}</div>
@@ -101,161 +101,21 @@
             </div>
         </div>
 
-        <div class="card-box mb-3">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h6 class="mb-0">Daftar Barang</h6>
-                <button type="button" class="btn btn-sm btn-primary" id="btn-tambah-barang">+ Tambah Barang</button>
-            </div>
-            <p class="text-muted small mb-2">Qty, satuan, dan harga boleh dikosongkan di sini — bisa dilengkapi nanti saat membuat invoice.</p>
-
-            @error('items')
-                <div class="alert alert-danger py-2">{{ $message }}</div>
-            @enderror
-
-            <table class="table table-bordered align-middle mb-0" id="table-barang">
-                <thead>
-                    <tr>
-                        <th style="width: 30%">Barang</th>
-                        <th style="width: 15%">Qty</th>
-                        <th style="width: 15%">Satuan</th>
-                        <th style="width: 20%">Harga</th>
-                        <th style="width: 15%">Total</th>
-                        <th style="width: 5%"></th>
-                    </tr>
-                </thead>
-                <tbody id="tbody-barang">
-                    {{-- baris ditambahkan lewat JS --}}
-                </tbody>
-            </table>
-        </div>
+        @include('transaksi.delivery-note._items')
 
         <div class="text-end">
             <button type="submit" class="btn btn-primary px-4" id="btn-submit-dn">Simpan</button>
         </div>
     </form>
 
-    {{-- template baris (disembunyikan) --}}
-    <template id="row-template">
-        <tr class="row-barang">
-            <td>
-                <select name="items[__INDEX__][barang_id]" class="form-select form-select-sm select-barang">
-                    <option value="">-- Pilih dari Master (opsional) --</option>
-                    @foreach($barangs as $barang)
-                        <option value="{{ $barang->id }}"
-                            data-nama="{{ $barang->nama_barang }}"
-                            data-satuan="{{ $barang->satuan }}"
-                            data-harga="{{ $barang->harga_default }}">
-                            {{ $barang->nama_barang }}
-                        </option>
-                    @endforeach
-                </select>
-                <input type="text" name="items[__INDEX__][nama_barang]" class="form-control form-control-sm mt-1 input-nama-barang" placeholder="Atau ketik nama barang manual" required>
-            </td>
-            <td>
-                <input type="number" step="0.01" min="0" name="items[__INDEX__][qty]" class="form-control form-control-sm input-qty" placeholder="opsional">
-            </td>
-            <td>
-                <input type="text" name="items[__INDEX__][satuan]" class="form-control form-control-sm input-satuan" placeholder="pcs, unit, dll">
-            </td>
-            <td>
-                <div class="input-group input-group-sm">
-                    <span class="input-group-text">Rp</span>
-                    <input type="text" name="items[__INDEX__][harga]" class="form-control form-control-sm input-harga" inputmode="numeric" placeholder="opsional">
-                </div>
-            </td>
-            <td>
-                <input type="text" class="form-control form-control-sm input-total" readonly>
-            </td>
-            <td class="text-center">
-                <button type="button" class="btn btn-sm btn-danger btn-hapus-baris">&times;</button>
-            </td>
-        </tr>
-    </template>
 @endsection
 
 @push('scripts')
 <script>
-    let rowIndex = 0;
-    const tbody = document.getElementById('tbody-barang');
-    const template = document.getElementById('row-template');
-
-    function formatRupiah(angka) {
-        if (isNaN(angka)) return '';
-        return new Intl.NumberFormat('id-ID').format(angka);
-    }
-
-    function unformat(str) {
-        return parseFloat((str || '0').toString().replace(/\./g, '').replace(',', '.')) || 0;
-    }
-
-    function tambahBaris() {
-        const clone = template.content.cloneNode(true);
-        clone.querySelectorAll('[name]').forEach(el => {
-            el.name = el.name.replace('__INDEX__', rowIndex);
-        });
-        tbody.appendChild(clone);
-        rowIndex++;
-    }
-
-    document.getElementById('btn-tambah-barang').addEventListener('click', tambahBaris);
-
-    tbody.addEventListener('change', function (e) {
-        const row = e.target.closest('tr');
-        if (!row) return;
-
-        if (e.target.classList.contains('select-barang')) {
-            const opt = e.target.selectedOptions[0];
-            const namaInput = row.querySelector('.input-nama-barang');
-            const satuanInput = row.querySelector('.input-satuan');
-            const hargaInput = row.querySelector('.input-harga');
-
-            if (opt && opt.value) {
-                namaInput.value = opt.dataset.nama || '';
-                satuanInput.value = opt.dataset.satuan || '';
-                hargaInput.value = opt.dataset.harga ? formatRupiah(opt.dataset.harga) : '';
-            }
-            hitungTotal(row);
-        }
-
-        if (e.target.classList.contains('input-qty')) {
-            hitungTotal(row);
-        }
-    });
-
-    tbody.addEventListener('input', function (e) {
-        if (e.target.classList.contains('input-harga')) {
-            const cursorAtEnd = e.target.selectionStart === e.target.value.length;
-            const raw = unformat(e.target.value);
-            e.target.value = raw ? formatRupiah(raw) : '';
-            if (cursorAtEnd) {
-                e.target.setSelectionRange(e.target.value.length, e.target.value.length);
-            }
-        }
-        if (e.target.classList.contains('input-qty') || e.target.classList.contains('input-harga')) {
-            hitungTotal(e.target.closest('tr'));
-        }
-    });
-
-    tbody.addEventListener('click', function (e) {
-        if (e.target.classList.contains('btn-hapus-baris')) {
-            e.target.closest('tr').remove();
-        }
-    });
-
-    function hitungTotal(row) {
-        const qty = parseFloat(row.querySelector('.input-qty').value) || 0;
-        const harga = unformat(row.querySelector('.input-harga').value);
-        row.querySelector('.input-total').value = formatRupiah(qty * harga);
-    }
-
-    // baris pertama otomatis muncul
-    tambahBaris();
-
     // ====== Cek duplikasi No. Delivery Note ======
     const noDnInput = document.getElementById('no_delivery_note');
     const dnWarning = document.getElementById('dn-warning');
     const dnChecking = document.getElementById('dn-checking');
-    const submitBtn = document.getElementById('btn-submit-dn');
     let dnIsDuplicate = false;
 
     noDnInput.addEventListener('blur', function () {
@@ -280,15 +140,9 @@
         .then(res => res.json())
         .then(data => {
             dnChecking.style.display = 'none';
-            if (data.exists) {
-                dnWarning.style.display = 'block';
-                noDnInput.classList.add('is-invalid');
-                dnIsDuplicate = true;
-            } else {
-                dnWarning.style.display = 'none';
-                noDnInput.classList.remove('is-invalid');
-                dnIsDuplicate = false;
-            }
+            dnIsDuplicate = !!data.exists;
+            dnWarning.style.display = dnIsDuplicate ? 'block' : 'none';
+            noDnInput.classList.toggle('is-invalid', dnIsDuplicate);
         })
         .catch(() => {
             dnChecking.style.display = 'none';
@@ -297,20 +151,11 @@
     });
 
     document.getElementById('form-dn').addEventListener('submit', function (e) {
-        if (tbody.querySelectorAll('.row-barang').length === 0) {
-            e.preventDefault();
-            alert('Tambahkan minimal 1 barang.');
-            return;
-        }
         if (dnIsDuplicate) {
             e.preventDefault();
             alert('No. Delivery Note sudah digunakan, silakan ganti nomor.');
             noDnInput.focus();
-            return;
         }
-        document.querySelectorAll('.input-harga').forEach(el => {
-            el.value = unformat(el.value);
-        });
     });
 
     // toggle PPN
